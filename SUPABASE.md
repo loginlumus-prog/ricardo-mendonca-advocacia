@@ -31,11 +31,17 @@ Também pela Área restrita, na aba **Galeria**: um álbum por evento.
    as setas ← → mudam a ordem e **Remover** tira a foto
 4. **Salvar álbum** → aparece em `galeria.html`, com a foto ampliada ao clicar
 
+**Vídeos:** no mesmo álbum, cole o link de um vídeo do YouTube ou de uma publicação do
+Instagram (no aplicativo: Compartilhar → Copiar link), escreva a legenda e clique em
+**Adicionar vídeo**. O vídeo não sobe para o site: ele continua no YouTube/Instagram e toca
+dentro da página do álbum. No YouTube pode ficar "Não listado"; no Instagram a conta precisa
+ser pública. Aceita links de vídeo, Shorts, Reels e posts, até 20 por álbum.
+
 As fotos são reduzidas no próprio navegador antes de subir, então pode ser direto do celular.
 Para editar depois (trocar legenda, acrescentar ou tirar fotos), é só abrir o álbum de novo.
 Desmarcar "Publicar no site" deixa o álbum como rascunho. Excluir o álbum apaga também as fotos.
 
-Os álbuns e as fotos moram nas tabelas `albuns` e `fotos` e no bucket `galeria`
+Os álbuns, as fotos e os vídeos moram nas tabelas `albuns`, `fotos` e `videos` e no bucket `galeria`
 (definidos no fim de [`supabase/esquema.sql`](supabase/esquema.sql)), com a mesma regra dos
 artigos: visitante só lê o que está publicado; escrever é só de quem está em `editores`.
 

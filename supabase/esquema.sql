@@ -205,3 +205,44 @@ create policy "editor ve foto de evento" on storage.objects
 create policy "editor apaga foto de evento" on storage.objects
   for delete to authenticated
   using (bucket_id = 'galeria' and (select privado.eh_editor()));
+
+
+-- ============================================================
+-- VÍDEOS DOS ÁLBUNS (YouTube e Instagram)
+--
+-- O vídeo fica no YouTube ou no Instagram; aqui só o endereço dele.
+-- O site monta o player a partir de `plataforma` + `tipo` + `codigo`,
+-- nunca do link colado — por isso o código tem formato travado: nem
+-- quem burlar o painel consegue fazer o site carregar outra página.
+-- ============================================================
+
+create table public.videos (
+  id         uuid primary key default gen_random_uuid(),
+  album_id   uuid not null references public.albuns(id) on delete cascade,
+  plataforma text not null check (plataforma in ('youtube', 'instagram')),
+  tipo       text not null,
+  codigo     text not null check (codigo ~ '^[A-Za-z0-9_-]{5,64}$'),
+  url        text not null check (url ~ '^https://'),
+  legenda    text check (char_length(legenda) <= 160),
+  ordem      integer not null default 0,
+  criado_em  timestamptz not null default now(),
+  check (
+    (plataforma = 'youtube'   and tipo in ('video', 'short') and codigo ~ '^[A-Za-z0-9_-]{11}$') or
+    (plataforma = 'instagram' and tipo in ('p', 'reel', 'tv'))
+  )
+);
+
+create index videos_do_album on public.videos (album_id, ordem);
+
+alter table public.videos enable row level security;
+
+create policy "visitante le video de album publicado, editor le tudo" on public.videos
+  for select to anon, authenticated
+  using (exists (select 1 from public.albuns a where a.id = album_id and (a.publicado or (select privado.eh_editor()))));
+create policy "editor cria video"   on public.videos for insert to authenticated with check ((select privado.eh_editor()));
+create policy "editor altera video" on public.videos for update to authenticated using ((select privado.eh_editor())) with check ((select privado.eh_editor()));
+create policy "editor exclui video" on public.videos for delete to authenticated using ((select privado.eh_editor()));
+
+revoke all on public.videos from anon;
+grant select on public.videos to anon;
+grant select, insert, update, delete on public.videos to authenticated;

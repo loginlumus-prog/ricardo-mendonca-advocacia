@@ -19,14 +19,14 @@ async function montar() {
   try {
     const { data, error } = await clientePublico()
       .from("albuns")
-      .select("id, titulo, descricao, data_evento, capa, fotos(count)")
+      .select("id, titulo, descricao, data_evento, capa, fotos(count), videos(count)")
       .eq("publicado", true)
       .order("data_evento", { ascending: false, nullsFirst: false })
       .order("criado_em", { ascending: false });
     if (error) throw error;
 
-    // álbum sem foto não tem o que mostrar
-    const albuns = data.filter((a) => (a.fotos?.[0]?.count ?? 0) > 0);
+    // álbum sem foto e sem vídeo não tem o que mostrar
+    const albuns = data.filter((a) => contar(a).total > 0);
     if (!albuns.length) return vazio();
 
     grade.innerHTML = albuns.map(cartao).join("");
@@ -39,21 +39,31 @@ async function montar() {
   }
 }
 
+function contar(a) {
+  const fotos = a.fotos?.[0]?.count ?? 0;
+  const videos = a.videos?.[0]?.count ?? 0;
+  return { fotos, videos, total: fotos + videos };
+}
+
 function cartao(a, i) {
-  const total = a.fotos[0].count;
+  const n = contar(a);
+  const quantos = [
+    n.fotos ? `${n.fotos} ${n.fotos === 1 ? "foto" : "fotos"}` : "",
+    n.videos ? `${n.videos} ${n.videos === 1 ? "vídeo" : "vídeos"}` : "",
+  ].filter(Boolean).join(" · ");
   const capa = /^https:\/\//.test(a.capa || "")
     ? `<img src="${escapar(a.capa)}" alt="" loading="lazy">`
-    : "";
+    : `<span class="sem-capa" aria-hidden="true"></span>`;
   const atraso = ["", " atraso-1", " atraso-2"][i % 3];
   const data = dataDoEvento(a.data_evento);
   return `
   <a class="artigo-c revela${atraso}" href="album.html?id=${encodeURIComponent(a.id)}">
     <div class="artigo-c-foto">${capa}</div>
     <div class="artigo-c-txt">
-      <span class="artigo-c-data">${escapar(data || "Álbum")} &middot; ${total} ${total === 1 ? "foto" : "fotos"}</span>
+      <span class="artigo-c-data">${escapar(data || "Álbum")} &middot; ${quantos}</span>
       <h3 class="artigo-c-tit">${escapar(a.titulo)}</h3>
       ${a.descricao ? `<p class="artigo-c-res">${escapar(a.descricao)}</p>` : ""}
-      <span class="artigo-c-ler">Ver fotos &rarr;</span>
+      <span class="artigo-c-ler">${n.fotos ? "Ver fotos" : "Assistir"} &rarr;</span>
     </div>
   </a>`;
 }

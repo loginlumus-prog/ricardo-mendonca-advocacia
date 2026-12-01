@@ -11,8 +11,10 @@
    ============================================================ */
 
 import { BUCKET_GALERIA, dataDoEvento, escapar } from "./supabase.js";
+import { analisarLink, miniatura, linkOriginal } from "./videos.js";
 
 const MAX_FOTOS = 60;
+const MAX_VIDEOS = 20;
 const LADO_MAX = 1800;
 
 export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
@@ -35,11 +37,18 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
     confirma:  $("g-confirma"),
     confTexto: $("g-confirma-texto"),
     confSim:   $("g-confirma-sim"),
+    vLink:     $("g-video-link"),
+    vLegenda:  $("g-video-legenda"),
+    vAdd:      $("g-video-adicionar"),
+    videos:    $("g-videos"),
+    contaV:    $("g-conta-v"),
   };
 
   let album = null;       // álbum aberto no editor, ou null para novo
   let itens = [];         // fotos na ordem em que aparecem; a primeira é a capa
   let removidos = [];     // fotos que já estavam salvas e foram retiradas
+  let videos = [];        // vídeos na ordem em que aparecem
+  let videosRemovidos = [];
   let ocupado = false;
   let paraExcluir = null;
   const mapaAlbuns = new Map();
@@ -61,7 +70,7 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
     el.albuns.innerHTML = `<div class="carregando"><i class="giro"></i>Carregando</div>`;
     const { data, error } = await sb
       .from("albuns")
-      .select("id, titulo, descricao, data_evento, capa, publicado, criado_em, fotos(count)")
+      .select("id, titulo, descricao, data_evento, capa, publicado, criado_em, fotos(count), videos(count)")
       .order("data_evento", { ascending: false, nullsFirst: false })
       .order("criado_em", { ascending: false });
 
@@ -80,8 +89,15 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
     el.albuns.innerHTML = data.map(linha).join("");
   }
 
+  function quantos(a) {
+    const f = a.fotos?.[0]?.count ?? 0, v = a.videos?.[0]?.count ?? 0;
+    return [
+      `${f} ${f === 1 ? "foto" : "fotos"}`,
+      v ? `${v} ${v === 1 ? "vídeo" : "vídeos"}` : "",
+    ].filter(Boolean).join(" · ");
+  }
+
   function linha(a) {
-    const total = a.fotos?.[0]?.count ?? 0;
     const mini = a.capa
       ? `<img class="linha-mini" src="${escapar(a.capa)}" alt="">`
       : `<div class="linha-mini"></div>`;
@@ -94,7 +110,7 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
       ${mini}
       <div>
         <div class="linha-tit">${escapar(a.titulo)}</div>
-        <div class="linha-sub">${estado} &nbsp;${total} ${total === 1 ? "foto" : "fotos"}</div>
+        <div class="linha-sub">${estado} &nbsp;${quantos(a)}</div>
       </div>
       <span class="linha-data">${escapar(data)}</span>
       <span class="linha-acao">
@@ -116,23 +132,26 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
   /* ══════ EDITOR ══════ */
   async function abrirEditor(id) {
     liberarPrevias();
-    album = null; itens = []; removidos = [];
+    album = null; itens = []; removidos = []; videos = []; videosRemovidos = [];
     el.form.reset();
     el.recado.hidden = true;
     el.salvar.disabled = false;
     el.titEditor.textContent = id ? "Editar álbum" : "Novo álbum";
     desenhar();
+    desenharVideos();
     mostrar("editor");
     if (!id) return;
 
     el.salvar.disabled = true;
-    const [a, f] = await Promise.all([
+    const [a, f, vs] = await Promise.all([
       sb.from("albuns").select("*").eq("id", id).maybeSingle(),
       sb.from("fotos").select("*").eq("album_id", id).order("ordem").order("criado_em"),
+      sb.from("videos").select("*").eq("album_id", id).order("ordem").order("criado_em"),
     ]);
     el.salvar.disabled = false;
-    if (a.error || f.error || !a.data) {
-      aviso(el.recado, "erro", a.error || f.error ? mensagemDeErro(a.error || f.error) : "Este álbum não existe mais.");
+    const falha = a.error || f.error || vs.error;
+    if (falha || !a.data) {
+      aviso(el.recado, "erro", falha ? mensagemDeErro(falha) : "Este álbum não existe mais.");
       return;
     }
     album = a.data;
@@ -145,7 +164,12 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
       legenda: x.legenda || "", legendaOriginal: x.legenda || "",
       ordemOriginal: x.ordem, largura: x.largura, altura: x.altura,
     }));
+    videos = vs.data.map((x) => ({
+      id: x.id, plataforma: x.plataforma, tipo: x.tipo, codigo: x.codigo, url: x.url,
+      legenda: x.legenda || "", legendaOriginal: x.legenda || "", ordemOriginal: x.ordem,
+    }));
     desenhar();
+    desenharVideos();
   }
 
   function liberarPrevias() {
@@ -237,6 +261,86 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
     else aviso(el.recado, "ok", `${validas.length} ${validas.length === 1 ? "foto pronta" : "fotos prontas"}. Escreva as legendas e clique em Salvar álbum.`);
   });
 
+  /* ---- vídeos (YouTube e Instagram) ---- */
+  function desenharVideos() {
+    el.videos.innerHTML = videos.map((v, i) => {
+      const capa = miniatura(v);
+      const nome = v.plataforma === "youtube" ? (v.tipo === "short" ? "YouTube Shorts" : "YouTube") : "Instagram";
+      return `
+      <div class="g-card" data-vi="${i}">
+        <div class="g-card-img">
+          ${capa ? `<img src="${capa}" alt="">` : `<span class="g-ig">Instagram</span>`}
+          <span class="g-plat">${nome}</span>
+        </div>
+        <a class="g-card-link" href="${escapar(linkOriginal(v))}" target="_blank" rel="noopener">${escapar(linkOriginal(v))}</a>
+        <input type="text" maxlength="160" data-vlegenda placeholder="Legenda (opcional)"
+               value="${escapar(v.legenda)}" aria-label="Legenda do vídeo ${i + 1}">
+        <div class="g-card-acoes">
+          <button type="button" class="bt mini" data-vmover="-1" aria-label="Mover para antes" ${i === 0 ? "disabled" : ""}>&larr;</button>
+          <button type="button" class="bt mini" data-vmover="1" aria-label="Mover para depois" ${i === videos.length - 1 ? "disabled" : ""}>&rarr;</button>
+          <button type="button" class="bt mini" data-vremover>Remover</button>
+        </div>
+      </div>`;
+    }).join("");
+    el.contaV.textContent = videos.length
+      ? `${videos.length} ${videos.length === 1 ? "vídeo" : "vídeos"}`
+      : "Nenhum vídeo";
+  }
+
+  function adicionarVideo() {
+    if (ocupado) return;
+    const texto = el.vLink.value.trim();
+    if (!texto) { el.vLink.focus(); return; }
+    const v = analisarLink(texto);
+    if (!v) {
+      aviso(el.recado, "erro", "Esse link não é de um vídeo do YouTube ou de uma publicação do Instagram. No aplicativo, toque em Compartilhar → Copiar link e cole de novo.");
+      el.vLink.focus();
+      return;
+    }
+    if (videos.some((x) => x.plataforma === v.plataforma && x.codigo === v.codigo)) {
+      aviso(el.recado, "erro", "Esse vídeo já está no álbum.");
+      return;
+    }
+    if (videos.length >= MAX_VIDEOS) {
+      aviso(el.recado, "erro", `Cada álbum comporta até ${MAX_VIDEOS} vídeos.`);
+      return;
+    }
+    videos.push({ ...v, legenda: el.vLegenda.value.trim() });
+    el.vLink.value = "";
+    el.vLegenda.value = "";
+    desenharVideos();
+    aviso(el.recado, "ok", "Vídeo adicionado. Ele vai para o site quando você clicar em Salvar álbum.");
+  }
+
+  el.vAdd.addEventListener("click", adicionarVideo);
+  // Enter no campo do link adiciona o vídeo, em vez de enviar o formulário inteiro
+  [el.vLink, el.vLegenda].forEach((c) => c.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); adicionarVideo(); }
+  }));
+
+  el.videos.addEventListener("input", (e) => {
+    const campo = e.target.closest("[data-vlegenda]");
+    if (!campo) return;
+    videos[Number(campo.closest(".g-card").dataset.vi)].legenda = campo.value;
+  });
+
+  el.videos.addEventListener("click", (e) => {
+    const cartao = e.target.closest(".g-card");
+    if (!cartao || ocupado || e.target.closest("a")) return;
+    const i = Number(cartao.dataset.vi);
+    const mover = e.target.closest("[data-vmover]");
+    if (mover) {
+      const j = i + Number(mover.dataset.vmover);
+      if (j < 0 || j >= videos.length) return;
+      [videos[i], videos[j]] = [videos[j], videos[i]];
+      desenharVideos();
+    } else if (e.target.closest("[data-vremover]")) {
+      const [fora] = videos.splice(i, 1);
+      if (fora.id) videosRemovidos.push(fora);
+      desenharVideos();
+    }
+  });
+
   /** Foto de celular chega com 4 a 8 MB; o site precisa de 1800 px. */
   async function reduzir(arquivo) {
     const bmp = await createImageBitmap(arquivo);
@@ -260,7 +364,8 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
     if (ocupado) return;
     const titulo = el.titulo.value.trim();
     if (!titulo) return aviso(el.recado, "erro", "Dê um título ao álbum, por exemplo “Halloween 2026”.");
-    if (!itens.length) return aviso(el.recado, "erro", "Escolha pelo menos uma foto.");
+    if (!itens.length && !videos.length) return aviso(el.recado, "erro", "Escolha pelo menos uma foto ou adicione um vídeo.");
+    if (el.vLink.value.trim()) return aviso(el.recado, "erro", "Há um link de vídeo digitado que não foi adicionado. Clique em “Adicionar vídeo” ou apague o campo.");
 
     ocupado = true; el.salvar.disabled = true;
     const enviadosNovos = [];   // caminhos subidos nesta tentativa, para limpar se um álbum novo falhar
@@ -312,6 +417,30 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
         }
       }
 
+      for (let i = 0; i < videos.length; i++) {
+        const v = videos[i];
+        aviso(el.recado, "ok", `Salvando os vídeos… ${i + 1} de ${videos.length}`);
+        if (!v.id) {
+          const ins = await sb.from("videos").insert({
+            album_id: albumId, plataforma: v.plataforma, tipo: v.tipo, codigo: v.codigo,
+            url: v.url, legenda: v.legenda.trim() || null, ordem: i,
+          }).select("id");
+          if (ins.error) throw ins.error;
+          if (!ins.data?.length) throw { code: "42501" };
+          v.id = ins.data[0].id;
+        } else if (v.legenda.trim() !== v.legendaOriginal.trim() || i !== v.ordemOriginal) {
+          const up = await sb.from("videos")
+            .update({ legenda: v.legenda.trim() || null, ordem: i })
+            .eq("id", v.id).select("id");
+          if (up.error) throw up.error;
+          if (!up.data?.length) throw { code: "42501" };
+        }
+      }
+      if (videosRemovidos.length) {
+        const del = await sb.from("videos").delete().in("id", videosRemovidos.map((v) => v.id)).select("id");
+        if (del.error) throw del.error;
+      }
+
       // o que foi retirado: some do banco primeiro, depois do armazenamento
       if (removidos.length) {
         const del = await sb.from("fotos").delete().in("id", removidos.map((f) => f.id)).select("id");
@@ -319,11 +448,13 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
         await sb.storage.from(BUCKET_GALERIA).remove(removidos.map((f) => f.path));
       }
 
-      const capa = await sb.from("albuns").update({ capa: itens[0].url }).eq("id", albumId).select("id");
+      // capa: a primeira foto; sem foto, a imagem do primeiro vídeo do YouTube
+      const novaCapa = itens[0]?.url || videos.map(miniatura).find(Boolean) || null;
+      const capa = await sb.from("albuns").update({ capa: novaCapa }).eq("id", albumId).select("id");
       if (capa.error) throw capa.error;
 
       liberarPrevias();
-      itens = []; removidos = [];
+      itens = []; removidos = []; videos = []; videosRemovidos = [];
       await abrir();
     } catch (erro) {
       console.error(erro);
@@ -334,6 +465,7 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
         if (enviadosNovos.length) await sb.storage.from(BUCKET_GALERIA).remove(enviadosNovos);
         album = null;
         itens.forEach((f) => { if (f.blob) { delete f.id; delete f.url; delete f.path; } });
+        videos.forEach((v) => { delete v.id; });
       }
       aviso(el.recado, "erro", `Não consegui salvar. ${mensagemDeErro(erro)}`);
     } finally {
@@ -345,9 +477,8 @@ export function iniciarGaleria({ sb, aviso, mensagemDeErro }) {
   function pedirExclusao(id) {
     paraExcluir = mapaAlbuns.get(id) || null;
     if (!paraExcluir) return;
-    const total = paraExcluir.fotos?.[0]?.count ?? 0;
     el.confTexto.textContent =
-      `“${paraExcluir.titulo}” e as ${total} ${total === 1 ? "foto" : "fotos"} saem do ar e não tem como desfazer.`;
+      `“${paraExcluir.titulo}” (${quantos(paraExcluir)}) sai do ar e não tem como desfazer.`;
     el.confirma.hidden = false;
   }
   $("g-cancela").addEventListener("click", () => { el.confirma.hidden = true; paraExcluir = null; });

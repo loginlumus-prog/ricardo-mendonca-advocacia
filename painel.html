@@ -193,8 +193,30 @@
           </label>
           <div id="g-fotos" class="g-fotos"></div>
 
+          <div class="g-fotos-cab">
+            <h4>Vídeos</h4>
+            <span id="g-conta-v" class="dica"></span>
+          </div>
+          <div class="g-video-add">
+            <div class="campo">
+              <label for="g-video-link">Link do vídeo no YouTube ou no Instagram</label>
+              <input id="g-video-link" type="url" inputmode="url" autocomplete="off"
+                     placeholder="https://www.youtube.com/watch?v=…  ou  https://www.instagram.com/reel/…">
+            </div>
+            <div class="campo">
+              <label for="g-video-legenda">Legenda <span style="text-transform:none;letter-spacing:0">(opcional)</span></label>
+              <input id="g-video-legenda" type="text" maxlength="160" placeholder="Ex.: Abertura do evento">
+            </div>
+            <button type="button" id="g-video-adicionar" class="bt">Adicionar vídeo</button>
+          </div>
+          <p class="dica" style="margin-top:10px">
+            No YouTube ou no Instagram, use o botão <strong>Compartilhar → Copiar link</strong> e cole aqui.
+            No YouTube o vídeo pode ficar como “Não listado”; no Instagram a publicação precisa ser de uma conta pública.
+          </p>
+          <div id="g-videos" class="g-fotos"></div>
+
           <p class="dica" style="margin-top:18px">
-            Publique apenas fotos de pessoas que autorizaram o uso da imagem.
+            Publique apenas fotos e vídeos de pessoas que autorizaram o uso da imagem.
           </p>
           <p id="g-recado" class="recado" hidden role="alert"></p>
 
